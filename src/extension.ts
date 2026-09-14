@@ -2,13 +2,17 @@
 // Import the module and reference it with the alias vscode in your code below
 import * as vscode from 'vscode';
 import * as fs from 'fs';
+import * as path from 'path';
 
 // This method is called when your extension is activated
 // Your extension is activated the very first time the command is executed
 export function activate(context: vscode.ExtensionContext) {
-
-	console.log('Current directory:', process.cwd());
-
+	const storagePath = context.globalStorageUri.fsPath;
+	fs.mkdirSync(storagePath, { recursive: true });
+	console.log ("storagePath:", storagePath);
+	// Create the log file path
+	const logFilePath = path.join(storagePath, 'devsense-log.jsonl');
+    console.log('Log file path:', logFilePath);
 	// Use the console to output diagnostic information (console.log) and errors (console.error)
 	// This line of code will only be executed once when your extension is activated
 	console.log('Congratulations, your extension "devsense" is now active!');
@@ -31,38 +35,71 @@ export function activate(context: vscode.ExtensionContext) {
 	for(const change of event.contentChanges) {
 	console.log('Document:', event.document.fileName)
 	console.log('Language ID:', event.document.languageId);
+	// Determine the type of change
 	let type = '';
 	  if (change.rangeLength===0 && change.text!==''){
+		type = 'insertion';
 	console.log('INSERTION PERFORMED', change.text);
 	  }else if (change.rangeLength>0&& change.text===''){
+		type = 'deletion';
 	console.log('DELETION PERFORMED', change.rangeLength);
 	  }else{
+		type = 'replacement';
 	console.log('REPLACEMENT PERFORMED', change.rangeLength, change.text);
 	  }
 	  	const eventData = {
     timestamp: timestamp,
     file: event.document.fileName,
     language: event.document.languageId,
-    type: '',
+    type: type,
     text: change.text,
     rangeLength: change.rangeLength
 };
    const jsonData = JSON.stringify(eventData) + '\n';
 
    fs.appendFile(
-    'devsense-log.jsonl',
+    logFilePath,
     jsonData,
     { encoding: 'utf8' },
     (error) => {
         if (error) {
             console.log('Failed to save event:', error);
         }
-    }
-);
+    });
 	}
 });
-
 context.subscriptions.push(changeListener);
+const diagnostixListener = vscode.languages.onDidChangeDiagnostics((event) => {
+	console.log("Diagnostics URI:", event.uris);
+	for(const uri of event.uris) {
+		const diagnostics =vscode.languages.getDiagnostics(uri);//api call to get diagnostics for the given URI
+		console.log("Diagnostics for URi:", uri.fsPath, diagnostics);
+		for (const diagnostic of diagnostics) {
+			console.log("Diagnostic message:", diagnostic.message);
+			console.log("Diagnostic severity:", diagnostic.severity);
+			console.log("Diagnostic range:", diagnostic.range);
+			const eventData = {
+				timestamp: Date.now(),
+				file: uri.fsPath,
+				type: 'diagnostic',
+				severity: diagnostic.severity,
+				message: diagnostic.message,
+				range: diagnostic.range
+			};
+			const jsonData =JSON.stringify(eventData) + '\n';
+			fs.appendFile(
+				logFilePath,
+				jsonData,
+				{ encoding: 'utf8' },
+				(error) => {
+					if (error) {
+						console.log('Failed to save diagnostic event:', error);
+					}}	)
+
+		}
+}
+});
+context.subscriptions.push(diagnostixListener);
 }
 
 // This method is called when your extension is deactivated
