@@ -1,169 +1,531 @@
-// The module 'vscode' contains the VS Code extensibility API
-// Import the module and reference it with the alias vscode in your code below
+
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
 
-// This method is called when your extension is activated
-// Your extension is activated the very first time the command is executed
-export function activate(context: vscode.ExtensionContext) {
-	const storagePath = context.globalStorageUri.fsPath;
-	fs.mkdirSync(storagePath, { recursive: true });
-	console.log ("storagePath:", storagePath);
-	// Create the log file path
-	const logFilePath = path.join(storagePath, 'devsense-log.jsonl');
-	const eventBuffer: any[] = [];
-	const flushTimer = setInterval(() => {
-		console.log("Flush timer running");
-		if (eventBuffer.length ===0) {
-			return;
-		} else {
-			console.log("Buffer has events:", eventBuffer.length);
-
-			const jsonData = eventBuffer
-				.map(event => JSON.stringify(event))
-				.join('\n') + '\n';
-
-			fs.promises.appendFile(logFilePath, jsonData, { encoding: 'utf8' })
-			.then(() => {
-				console.log("Events flushed to file");
-				eventBuffer.length = 0; // Clear the buffer after successful flush
-			})
-			.catch((error) => {
-				console.log("Failed to flush events:", error);
-			});
-		}
-	},2000);
-
-	console.log('Log file path:', logFilePath);
-	// Use the console to output diagnostic information (console.log) and errors (console.error)
-	// This line of code will only be executed once when your extension is activated
-	console.log('Congratulations, your extension "devsense" is now active!');
-
-	// The command has been defined in the package.json file
-	// Now provide the implementation of the command with registerCommand
-	// The commandId parameter must match the command field in package.json
-	const disposable = vscode.commands.registerCommand('devsense.helloWorld', () => {
-		// The code you place here will be executed every time your command is executed
-		// Display a message box to the user
-		vscode.window.showInformationMessage('Hello World from DevSense!');
-	});
-
-	context.subscriptions.push(disposable);
-
-	const changeListener = vscode.workspace.onDidChangeTextDocument((event) => {
-		const timestamp = Date.now();
-
-		console.log('Document changed at:', timestamp);
-		console.log('content changes:',  event.contentChanges);
-
-		for(const change of event.contentChanges) {
-			console.log('Document:', event.document.fileName)
-			console.log('Language ID:', event.document.languageId);
-
-			// Determine the type of change
-			let type = '';
-
-			if (change.rangeLength===0 && change.text!==''){
-				type = 'insertion';
-				console.log('INSERTION PERFORMED', change.text);
-			}else if (change.rangeLength>0&& change.text===''){
-				type = 'deletion';
-				console.log('DELETION PERFORMED', change.rangeLength);
-			}else{
-				type = 'replacement';
-				console.log('REPLACEMENT PERFORMED', change.rangeLength, change.text);
-			}
-
-			const eventData = {
-				timestamp: timestamp,
-				file: event.document.fileName,
-				language: event.document.languageId,
-				type: type,
-				text: change.text,
-				rangeLength: change.rangeLength
-			};
-
-			eventBuffer.push(eventData);
-		}
-	});
-
-	context.subscriptions.push(changeListener);
-
-	const diagnostixListener = vscode.languages.onDidChangeDiagnostics((event) => {
-		console.log("Diagnostics URI:", event.uris);
-
-		for(const uri of event.uris) {
-			const diagnostics =vscode.languages.getDiagnostics(uri);//api call to get diagnostics for the given URI
-			console.log("Diagnostics for URi:", uri.fsPath, diagnostics);
-
-			for (const diagnostic of diagnostics) {
-				console.log("Diagnostic message:", diagnostic.message);
-				console.log("Diagnostic severity:", diagnostic.severity);
-				console.log("Diagnostic range:", diagnostic.range);
-
-				const eventData = {
-					timestamp: Date.now(),
-					file: uri.fsPath,
-					type: 'diagnostic',
-					severity: diagnostic.severity,
-					message: diagnostic.message,
-					range: diagnostic.range
-				};
-
-				eventBuffer.push(eventData);
-			}
-		}
-	});
-
-	context.subscriptions.push(diagnostixListener);
-
-	const textSaveListener = vscode.workspace.onDidSaveTextDocument((document) => {
-		console.log("Document saved:", document.fileName);
-		console.log("path:", document.uri.fsPath);
-
-		const eventData={
-			timestamp: Date.now(),
-			file: document.uri.fsPath,
-			type: 'save',
-			language: document.languageId
-		};
-
-		eventBuffer.push(eventData);
-	});
-
-	context.subscriptions.push(textSaveListener);
-
-	const folder = vscode.workspace.workspaceFolders;
-	console.log("Workspace folders:", folder);
-
-	let previousEditor = vscode.window.activeTextEditor;
-
-	const activeEditorListener = vscode.window.onDidChangeActiveTextEditor((editor) => {
-		console.log("previous editor:", previousEditor?.document.fileName);
-		console.log("Active editor:", editor?.document.fileName);
-
-		if (editor) {
-			const eventData = {
-				timestamp: Date.now(),
-				previousFile: previousEditor?.document.uri.fsPath,
-				file: editor.document.uri.fsPath,
-				language: editor.document.languageId,
-				type: 'activeEditorChange',
-			};
-
-			eventBuffer.push(eventData);
-		}
-
-		previousEditor = editor;
-	});
-
-	context.subscriptions.push(activeEditorListener);
-const taskProcessListener = vscode.tasks.onDidStartTaskProcess((event) => {
-	console.log("Task process started:", event);
-});
-
-context.subscriptions.push(taskProcessListener);
+interface TextChangeEvent {
+    timestamp: number;
+    file: string;
+    language: string;
+    type: 'insertion' | 'deletion' | 'replacement';
+    text: string;
+    rangeLength: number;
 }
-// This method is called when your extension is deactivated
-export function deactivate() {}
+
+interface SaveEvent {
+    timestamp: number;
+    file: string;
+    language: string;
+    type: 'save';
+}
+
+interface DiagnosticEvent {
+    timestamp: number;
+    file: string;
+    language?: string;
+    type: 'diagnostic';
+    severity: number;
+    message: string;
+    range: {
+        start: {
+            line: number;
+            character: number;
+        };
+        end: {
+            line: number;
+            character: number;
+        };
+    };
+}
+
+interface ActiveEditorChangeEvent {
+    timestamp: number;
+    previousFile?: string;
+    file: string;
+    language: string;
+    type: 'activeEditorChange';
+}
+
+interface InferredReplacementEvent {
+    timestamp: number;
+    file: string;
+    language: string;
+    type: 'inferredReplacement';
+    deletedLength: number;
+    insertedText: string;
+}
+
+interface TaskStartEvent {
+    timestamp: number;
+    type: 'taskStart';
+    taskName: string;
+}
+
+interface TaskEndEvent {
+    timestamp: number;
+    type: 'taskEnd';
+    taskName: string;
+    exitCode: number | undefined;
+}
+
+type DevSenseEvent =
+    | TextChangeEvent
+    | SaveEvent
+    | DiagnosticEvent
+    | ActiveEditorChangeEvent
+    | InferredReplacementEvent
+    | TaskStartEvent
+    | TaskEndEvent;
+
+
+// Shared variables
+
+let isFlushing = false;
+let flushTimer: NodeJS.Timeout | undefined;
+let flushPromise: Promise<void> | undefined;
+
+let eventBuffer: DevSenseEvent[] = [];
+let logFilePath: string | undefined;
+
+let pendingDeletion: {
+    timestamp: number;
+    file: string;
+    language: string;
+    deletedLength: number;
+    insertedText: string;
+} | undefined;
+
+let replacementTimer: NodeJS.Timeout | undefined;
+
+
+// Finalize inferred replacement
+
+function finalizeInferredReplacement() {
+    if (!pendingDeletion) {
+        return;
+    }
+
+    if (pendingDeletion.insertedText.length > 0) {
+        const inferredEvent: InferredReplacementEvent = {
+            timestamp: Date.now(),
+            file: pendingDeletion.file,
+            language: pendingDeletion.language,
+            type: 'inferredReplacement',
+            deletedLength: pendingDeletion.deletedLength,
+            insertedText: pendingDeletion.insertedText
+        };
+
+        eventBuffer.push(inferredEvent);
+
+        console.log("Inferred replacement:", inferredEvent);
+    }
+
+    pendingDeletion = undefined;
+    replacementTimer = undefined;
+}
+
+
+// Extension activation
+
+export function activate(context: vscode.ExtensionContext) {
+
+    const storagePath = context.globalStorageUri.fsPath;
+
+    fs.mkdirSync(storagePath, { recursive: true });
+
+    logFilePath = path.join(storagePath, 'devsense-log.jsonl');
+
+    console.log("Log file path:", logFilePath);
+    console.log('Congratulations, your extension "devsense" is now active!');
+
+
+    // Periodic event flushing
+
+    flushTimer = setInterval(() => {
+
+        console.log("Flush timer running");
+
+        if (isFlushing || eventBuffer.length === 0) {
+            return;
+        }
+
+        if (!logFilePath) {
+            console.log("Log file path is not initialized");
+            return;
+        }
+
+        console.log("Buffer has events:", eventBuffer.length);
+
+        isFlushing = true;
+
+        const batch = eventBuffer.splice(0, eventBuffer.length);
+
+        // Write events in chronological order
+        batch.sort((a, b) => a.timestamp - b.timestamp);
+
+        const jsonData = batch
+            .map(event => JSON.stringify(event))
+            .join('\n') + '\n';
+
+        flushPromise = fs.promises.appendFile(
+            logFilePath,
+            jsonData,
+            { encoding: 'utf8' }
+        )
+            .then(() => {
+                console.log("Events flushed to file");
+            })
+            .catch((error) => {
+                console.log("Failed to flush events:", error);
+                eventBuffer.unshift(...batch);
+            })
+            .finally(() => {
+                isFlushing = false;
+                flushPromise = undefined;
+            });
+
+    }, 2000);
+
+
+    // Hello World command
+
+    const disposable = vscode.commands.registerCommand(
+        'devsense.helloWorld',
+        () => {
+            vscode.window.showInformationMessage('Hello World from DevSense!');
+        }
+    );
+
+    context.subscriptions.push(disposable);
+
+
+    // Text change listener
+
+    const changeListener = vscode.workspace.onDidChangeTextDocument((event) => {
+
+        const timestamp = Date.now();
+
+        console.log('Document changed at:', timestamp);
+        console.log('content changes:', event.contentChanges);
+
+        for (const change of event.contentChanges) {
+
+            const file = event.document.fileName;
+            const language = event.document.languageId;
+
+            console.log('Document:', file);
+            console.log('Language ID:', language);
+
+            // Do not combine edits from different files
+
+            if (pendingDeletion && pendingDeletion.file !== file) {
+                if (replacementTimer) {
+                    clearTimeout(replacementTimer);
+                }
+
+                finalizeInferredReplacement();
+            }
+
+            let type: 'insertion' | 'deletion' | 'replacement';
+
+            if (change.rangeLength === 0 && change.text.length > 0) {
+
+                type = 'insertion';
+
+                console.log('INSERTION PERFORMED', change.text);
+
+            } else if (change.rangeLength > 0 && change.text.length === 0) {
+
+                type = 'deletion';
+
+                console.log('DELETION PERFORMED', change.rangeLength);
+
+                // Combine consecutive deletions in the same file
+
+                if (pendingDeletion && pendingDeletion.file === file && pendingDeletion.insertedText.length === 0) {
+                    pendingDeletion.deletedLength += change.rangeLength;
+                } else {
+                    if (pendingDeletion) {
+                        if (replacementTimer) {
+                            clearTimeout(replacementTimer);
+                        }
+                        finalizeInferredReplacement();
+                    }
+
+                    pendingDeletion = {
+                        timestamp: timestamp,
+                        file: file,
+                        language: language,
+                        deletedLength: change.rangeLength,
+                        insertedText: ''
+                    };
+                }
+
+                // Allow time for replacement typing to begin
+
+                if (replacementTimer) {
+                    clearTimeout(replacementTimer);
+                }
+
+                replacementTimer = setTimeout(() => {
+                    finalizeInferredReplacement();
+                }, 3000);
+
+            } else if (change.rangeLength > 0 && change.text.length > 0) {
+
+                type = 'replacement';
+
+                console.log(
+                    'REPLACEMENT PERFORMED',
+                    change.rangeLength,
+                    change.text
+                );
+
+            } else {
+                continue;
+            }
+
+            // Preserve the original raw event
+
+            const eventData: TextChangeEvent = {
+                timestamp: timestamp,
+                file: file,
+                language: language,
+                type: type,
+                text: change.text,
+                rangeLength: change.rangeLength
+            };
+
+            eventBuffer.push(eventData);
+
+
+            // Accumulate insertions following a deletion
+
+            if (type === 'insertion' && pendingDeletion) {
+
+                pendingDeletion.insertedText += change.text;
+
+                if (replacementTimer) {
+                    clearTimeout(replacementTimer);
+                }
+
+                // Finalize after 700 ms of inactivity
+
+                replacementTimer = setTimeout(() => {
+                    finalizeInferredReplacement();
+                }, 700);
+
+            } else if (type === 'replacement' && pendingDeletion) {
+
+                pendingDeletion.insertedText += change.text;
+
+                if (replacementTimer) {
+                    clearTimeout(replacementTimer);
+                }
+
+                replacementTimer = setTimeout(() => {
+                    finalizeInferredReplacement();
+                }, 700);
+            }
+        }
+    });
+
+    context.subscriptions.push(changeListener);
+
+
+    // Diagnostics listener
+
+    const diagnostixListener = vscode.languages.onDidChangeDiagnostics((event) => {
+
+        console.log("Diagnostics URI:", event.uris);
+
+        for (const uri of event.uris) {
+
+            const diagnostics = vscode.languages.getDiagnostics(uri);
+
+            console.log("Diagnostics for URI:", uri.fsPath, diagnostics);
+
+            for (const diagnostic of diagnostics) {
+
+                console.log("Diagnostic message:", diagnostic.message);
+                console.log("Diagnostic severity:", diagnostic.severity);
+                console.log("Diagnostic range:", diagnostic.range);
+
+                const document = vscode.workspace.textDocuments.find(
+                    document => document.uri.toString() === uri.toString()
+                );
+
+                const eventData: DiagnosticEvent = {
+                    timestamp: Date.now(),
+                    file: uri.fsPath,
+                    language: document?.languageId,
+                    type: 'diagnostic',
+                    severity: diagnostic.severity,
+                    message: diagnostic.message,
+                    range: {
+                        start: {
+                            line: diagnostic.range.start.line,
+                            character: diagnostic.range.start.character
+                        },
+                        end: {
+                            line: diagnostic.range.end.line,
+                            character: diagnostic.range.end.character
+                        }
+                    }
+                };
+
+                eventBuffer.push(eventData);
+            }
+        }
+    });
+
+    context.subscriptions.push(diagnostixListener);
+
+
+    // Save listener
+
+    const textSaveListener = vscode.workspace.onDidSaveTextDocument((document) => {
+
+        console.log("Document saved:", document.fileName);
+        console.log("path:", document.uri.fsPath);
+
+        const eventData: SaveEvent = {
+            timestamp: Date.now(),
+            file: document.uri.fsPath,
+            type: 'save',
+            language: document.languageId
+        };
+
+        eventBuffer.push(eventData);
+    });
+
+    context.subscriptions.push(textSaveListener);
+
+
+    // Workspace and active editor tracking
+
+    const folder = vscode.workspace.workspaceFolders;
+
+    console.log("Workspace folders:", folder);
+
+    let previousEditor = vscode.window.activeTextEditor;
+
+    const activeEditorListener = vscode.window.onDidChangeActiveTextEditor((editor) => {
+
+        console.log("previous editor:", previousEditor?.document.fileName);
+        console.log("Active editor:", editor?.document.fileName);
+
+        if (editor) {
+
+            const previousFile = previousEditor?.document.uri.fsPath;
+            const currentFile = editor.document.uri.fsPath;
+
+            // Record only actual file changes
+
+            if (previousFile !== currentFile) {
+
+                const eventData: ActiveEditorChangeEvent = {
+                    timestamp: Date.now(),
+                    previousFile: previousFile,
+                    file: currentFile,
+                    language: editor.document.languageId,
+                    type: 'activeEditorChange'
+                };
+
+                eventBuffer.push(eventData);
+            }
+
+            previousEditor = editor;
+        }
+    });
+
+    context.subscriptions.push(activeEditorListener);
+
+
+    // Task process start and end listeners
+
+    const taskStartListener = vscode.tasks.onDidStartTaskProcess((event) => {
+
+        const taskEvent: TaskStartEvent = {
+            timestamp: Date.now(),
+            type: 'taskStart',
+            taskName: event.execution.task.name
+        };
+
+        eventBuffer.push(taskEvent);
+
+        console.log("Task process started:", taskEvent);
+    });
+
+    const taskEndListener = vscode.tasks.onDidEndTaskProcess((event) => {
+
+        const taskEvent: TaskEndEvent = {
+            timestamp: Date.now(),
+            type: 'taskEnd',
+            taskName: event.execution.task.name,
+            exitCode: event.exitCode
+        };
+
+        eventBuffer.push(taskEvent);
+
+        console.log("Task process ended:", taskEvent);
+    });
+
+    context.subscriptions.push(taskStartListener, taskEndListener);
+}
+
+
+// Extension deactivation
+
+export async function deactivate() {
+
+    // Stop periodic flushing
+
+    if (flushTimer) {
+        clearInterval(flushTimer);
+    }
+
+    // Finish any pending replacement tracking
+
+    if (replacementTimer) {
+        clearTimeout(replacementTimer);
+    }
+
+    finalizeInferredReplacement();
+
+    // Wait for any ongoing file write
+
+    if (flushPromise) {
+        await flushPromise;
+    }
+
+    // Flush remaining events
+
+    if (eventBuffer.length > 0 && logFilePath) {
+
+        const batch = eventBuffer.splice(0, eventBuffer.length);
+
+        // Write events in chronological order
+        batch.sort((a, b) => a.timestamp - b.timestamp);
+
+        const jsonData = batch
+            .map(event => JSON.stringify(event))
+            .join('\n') + '\n';
+
+        try {
+            await fs.promises.appendFile(
+                logFilePath,
+                jsonData,
+                { encoding: 'utf8' }
+            );
+
+            console.log("Final events flushed to file");
+
+        } catch (error) {
+
+            eventBuffer.unshift(...batch);
+
+            console.log("Final flush failed:", error);
+        }
+    }
+}
