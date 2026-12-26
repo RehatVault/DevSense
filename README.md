@@ -1,4 +1,3 @@
-````markdown
 # DevSense
 
 A behaviour-aware coding assistant for VS Code that observes how you work, estimates when you are focused or struggling, and aims to adapt its help to match.
