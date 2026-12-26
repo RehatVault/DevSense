@@ -1,71 +1,74 @@
-# devsense README
+````markdown
+# DevSense
 
-This is the README for your extension "devsense". After writing up a brief description, we recommend including the following sections.
+A behaviour-aware coding assistant for VS Code that observes how you work, estimates when you are focused or struggling, and aims to adapt its help to match.
 
-## Features
+**Status:** In active development. Phase 1 (telemetry collection) complete.
 
-Describe specific features of your extension including screenshots of your extension in action. Image paths are relative to this README file.
+![DevSense logging events](docs/demo.png)
 
-For example if there is an image subfolder under your extension project workspace:
+## Why
 
-\!\[feature X\]\(images/feature-x.png\)
+When a developer gets stuck on a bug, they might repeatedly edit and delete code, pause frequently, or trigger the same errors, but conventional coding tools don't recognise these patterns as signs of difficulty. They only respond when explicitly asked for help, often missing the struggle happening in the background. DevSense aims to detect these moments early and adapt its assistance before the developer has to ask for help.
 
-> Tip: Many popular extensions utilize animations. This is an excellent way to show off your extension! We recommend short, focused animations that are easy to follow.
+## What it does
 
-## Requirements
+- **Records coding activity locally (built):** tracks edits, saves, diagnostics, file switches, and task executions inside VS Code.
+- **Self-reported labels (in progress):** lets you tag how you feel while coding, so behaviour can be linked to experience.
+- **Working-state estimation (planned):** uses behavioural patterns to identify states such as flow, stuck, frustrated, tired, or neutral.
+- **Contextual error insight (planned):** uses recent edits and error information to explain likely causes.
+- **Adaptive assistance (planned):** adjusts the type and level of help based on the estimated state.
+- **Optional webcam signal (planned):** explores an additional visual signal, only with explicit user consent.
 
-If you have any requirements or dependencies, add a section describing those and how to install and configure them.
+## Example event
 
-## Extension Settings
+Each event is one line of JSON. This is a real event from the log, taken from a test file:
 
-Include if your extension adds any VS Code settings through the `contributes.configuration` extension point.
+```json
+{"timestamp":1798307681755,"file":"e:\\New folder\\test.py","language":"python","type":"insertion","text":"p","rangeLength":0}
 
-For example:
+```
 
-This extension contributes the following settings:
+## Privacy
 
-* `myExtension.enable`: Enable/disable this extension.
-* `myExtension.thing`: Set to `blah` to do something.
+- **Local storage:** telemetry is stored on your machine in VS Code's extension global storage, in a file named `devsense-log.jsonl`.
+- **No external transmission:** the current telemetry code does not send events to any server or API.
+- **Typed text is recorded:** insertion and replacement events store the actual changed text. Deletion events store the number of deleted characters, and inferred replacement events store the inserted text.
+- **Other data collected:** file paths, programming languages, timestamps, diagnostic messages, and task information.
+- **Sensitive content:** because code text and diagnostics are recorded, the log may contain sensitive information. Protect the file accordingly, and delete it at any time to remove your data.
+- **Future features:** anything involving external AI services or webcam signals will need separate privacy decisions, documented here before release.
 
-## Known Issues
+## Roadmap
 
-Calling out known issues can help limit users opening duplicate issues against your extension.
+| Phase | Status |
+|---|---|
+| Telemetry collection | Done |
+| Self-labeling | In progress |
+| Feature engineering | Planned |
+| Rule-based state inference | Planned |
+| ML classifier | Planned |
+| LLM error insight | Planned |
+| Webcam fusion (optional) | Planned |
 
-## Release Notes
+## Getting started
 
-Users appreciate release notes as you update your extension.
+**Requirements:** Node.js, npm, Git, and Visual Studio Code.
 
-### 1.0.0
+1. Clone the repository: `git clone https://github.com/RehatVault/DevSense.git`
+2. Move into the folder and install dependencies: `cd DevSense` then `npm install`
+3. Open the folder in VS Code
+4. Press `F5` to launch the Extension Development Host
+5. In the new window, open a project folder (needed for task tracking), then start editing files
+6. Find `devsense-log.jsonl` in the extension's global storage folder to see your events
 
-Initial release of ...
+## Limitations
 
-### 1.0.1
+- Inferred replacements are heuristic estimates, not guaranteed user intent.
+- Event ordering is guaranteed within each write batch, not across the whole log.
+- Telemetry alone does not establish anyone's emotional or cognitive state.
+- Early development: data comes from a single developer, so results will not generalise to others.
 
-Fixed issue #.
+## Development log
 
-### 1.1.0
-
-Added features X, Y, and Z.
-
----
-
-## Following extension guidelines
-
-Ensure that you've read through the extensions guidelines and follow the best practices for creating your extension.
-
-* [Extension Guidelines](https://code.visualstudio.com/api/references/extension-guidelines)
-
-## Working with Markdown
-
-You can author your README using Visual Studio Code. Here are some useful editor keyboard shortcuts:
-
-* Split the editor (`Cmd+\` on macOS or `Ctrl+\` on Windows and Linux).
-* Toggle preview (`Shift+Cmd+V` on macOS or `Shift+Ctrl+V` on Windows and Linux).
-* Press `Ctrl+Space` (Windows, Linux, macOS) to see a list of Markdown snippets.
-
-## For more information
-
-* [Visual Studio Code's Markdown Support](http://code.visualstudio.com/docs/languages/markdown)
-* [Markdown Syntax Reference](https://help.github.com/articles/markdown-basics/)
-
-**Enjoy!**
+See [docs/development-log.md](docs/development-log.md).
+````
