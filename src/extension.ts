@@ -2,9 +2,11 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
+import * as crypto from 'crypto';
 
 interface TextChangeEvent {
     timestamp: number;
+    sessionId: string;
     file: string;
     language: string;
     type: 'insertion' | 'deletion' | 'replacement';
@@ -14,6 +16,7 @@ interface TextChangeEvent {
 
 interface SaveEvent {
     timestamp: number;
+    sessionId: string;
     file: string;
     language: string;
     type: 'save';
@@ -21,6 +24,7 @@ interface SaveEvent {
 
 interface DiagnosticEvent {
     timestamp: number;
+    sessionId: string;
     file: string;
     language?: string;
     type: 'diagnostic';
@@ -40,6 +44,7 @@ interface DiagnosticEvent {
 
 interface ActiveEditorChangeEvent {
     timestamp: number;
+    sessionId: string;
     previousFile?: string;
     file: string;
     language: string;
@@ -48,6 +53,7 @@ interface ActiveEditorChangeEvent {
 
 interface InferredReplacementEvent {
     timestamp: number;
+    sessionId: string;
     file: string;
     language: string;
     type: 'inferredReplacement';
@@ -57,12 +63,14 @@ interface InferredReplacementEvent {
 
 interface TaskStartEvent {
     timestamp: number;
+    sessionId: string;
     type: 'taskStart';
     taskName: string;
 }
 
 interface TaskEndEvent {
     timestamp: number;
+    sessionId: string;
     type: 'taskEnd';
     taskName: string;
     exitCode: number | undefined;
@@ -86,6 +94,7 @@ let flushPromise: Promise<void> | undefined;
 
 let eventBuffer: DevSenseEvent[] = [];
 let logFilePath: string | undefined;
+let sessionId: string;
 
 let pendingDeletion: {
     timestamp: number;
@@ -112,7 +121,8 @@ function finalizeInferredReplacement() {
             language: pendingDeletion.language,
             type: 'inferredReplacement',
             deletedLength: pendingDeletion.deletedLength,
-            insertedText: pendingDeletion.insertedText
+            insertedText: pendingDeletion.insertedText,
+            sessionId: sessionId
         };
 
         eventBuffer.push(inferredEvent);
@@ -128,6 +138,8 @@ function finalizeInferredReplacement() {
 // Extension activation
 
 export function activate(context: vscode.ExtensionContext) {
+    sessionId = crypto.randomUUID();
+    console.log("DevSense Session ID:", sessionId);
 
     const storagePath = context.globalStorageUri.fsPath;
 
@@ -289,6 +301,7 @@ export function activate(context: vscode.ExtensionContext) {
 
             const eventData: TextChangeEvent = {
                 timestamp: timestamp,
+                sessionId: sessionId,
                 file: file,
                 language: language,
                 type: type,
@@ -357,6 +370,7 @@ export function activate(context: vscode.ExtensionContext) {
 
                 const eventData: DiagnosticEvent = {
                     timestamp: Date.now(),
+                    sessionId: sessionId,
                     file: uri.fsPath,
                     language: document?.languageId,
                     type: 'diagnostic',
@@ -391,6 +405,7 @@ export function activate(context: vscode.ExtensionContext) {
 
         const eventData: SaveEvent = {
             timestamp: Date.now(),
+            sessionId: sessionId,
             file: document.uri.fsPath,
             type: 'save',
             language: document.languageId
@@ -426,6 +441,7 @@ export function activate(context: vscode.ExtensionContext) {
 
                 const eventData: ActiveEditorChangeEvent = {
                     timestamp: Date.now(),
+                    sessionId: sessionId,
                     previousFile: previousFile,
                     file: currentFile,
                     language: editor.document.languageId,
@@ -449,7 +465,8 @@ export function activate(context: vscode.ExtensionContext) {
         const taskEvent: TaskStartEvent = {
             timestamp: Date.now(),
             type: 'taskStart',
-            taskName: event.execution.task.name
+            taskName: event.execution.task.name,
+            sessionId: sessionId
         };
 
         eventBuffer.push(taskEvent);
@@ -461,6 +478,7 @@ export function activate(context: vscode.ExtensionContext) {
 
         const taskEvent: TaskEndEvent = {
             timestamp: Date.now(),
+            sessionId: sessionId,
             type: 'taskEnd',
             taskName: event.execution.task.name,
             exitCode: event.exitCode
