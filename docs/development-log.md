@@ -36,4 +36,62 @@ Tested: insertion, deletion, replacement, inferred replacement, saves, diagnosti
 
 **Status:** In progress
 
-Adds session identification and developer self-reported labels, so observed behaviour can be associated with perceived experience.
+### Session Identification
+
+DevSense now assigns a unique UUID to every VS Code Extension Host session using `crypto.randomUUID()`.
+
+**Implemented:**
+- Generates a new `sessionId` whenever the extension activates.
+- Attaches the same ID to every telemetry event.
+- Supports grouping events by coding session during data analysis.
+- Generates a new ID after restarting the Extension Host.
+
+**Tested:**
+- Verified session IDs across all seven telemetry event types.
+- Confirmed that events within one session share the same ID.
+- Confirmed that restarting the Extension Host generates a different ID.
+
+This enables session-based analysis and helps prevent events from separate coding sessions from being treated as one continuous sequence.
+
+### Self-Labeling
+
+DevSense includes a self-labeling system that collects subjective feedback about the developer's current coding experience.
+
+#### 1. Self-Reported Labels
+
+Five labels are available:
+
+| Label | Meaning |
+|---|---|
+| `flow` | Deeply focused and making progress. |
+| `stuck` | Unable to figure out the next step or solve the current problem. |
+| `frustrated` | Feeling irritated due to repeated attempts, errors, or unexpected behaviour. |
+| `tired` | Experiencing mental or physical fatigue while coding. |
+| `neutral` | Having an ordinary coding experience without significant difficulty or unusually high focus. |
+
+Label definitions and usage guidelines are maintained in [`docs/labels.md`](docs/labels.md).
+
+#### 2. Automatic Self-Labeling
+
+- DevSense periodically checks developer activity.
+- A label prompt is displayed after at least one minute of inactivity.
+- The activity check runs every 30 seconds.
+- Developers can select a label or dismiss the prompt without recording a label.
+
+#### 3. Manual Self-Labeling
+
+A DevSense status bar button allows developers to report their current state at any time.
+
+Clicking the button opens the same five-option label selection menu used by the automatic prompt.
+
+#### 4. Data Collection
+
+Self-reported labels are stored as JSONL events alongside existing telemetry.
+
+Each label event contains:
+- Timestamp
+- Session ID
+- Event type (`label`)
+- Selected label
+
+**Important:** These labels represent subjective self-reports. They are reference signals for later analysis, not objective measurements of a developer's emotional or cognitive state.

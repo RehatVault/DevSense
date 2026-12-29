@@ -4,6 +4,9 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as crypto from 'crypto';
 
+const LABEL_INTERVAL = 5* 60 * 1000;
+const IDLE_THRESHOLD = 60 * 1000;
+
 interface TextChangeEvent {
     timestamp: number;
     sessionId: string;
@@ -76,6 +79,13 @@ interface TaskEndEvent {
     exitCode: number | undefined;
 }
 
+interface LabelEvent {
+    timestamp: number;
+    sessionId: string;
+    type: "label";
+    label: string;
+}
+
 type DevSenseEvent =
     | TextChangeEvent
     | SaveEvent
@@ -83,7 +93,8 @@ type DevSenseEvent =
     | ActiveEditorChangeEvent
     | InferredReplacementEvent
     | TaskStartEvent
-    | TaskEndEvent;
+    | TaskEndEvent
+    | LabelEvent;
 
 
 // Shared variables
@@ -105,7 +116,9 @@ let pendingDeletion: {
 } | undefined;
 
 let replacementTimer: NodeJS.Timeout | undefined;
-
+let labelTimer: NodeJS.Timeout | undefined;
+let lastActivityTime = Date.now();
+let popupOpen = false;
 
 // Finalize inferred replacement
 
@@ -134,12 +147,92 @@ function finalizeInferredReplacement() {
     replacementTimer = undefined;
 }
 
+async function showLabelQuickPick(): Promise<string | undefined> {
+    const label = await vscode.window.showQuickPick(
+        ["flow", "stuck", "frustrated", "tired", "neutral"],
+        {
+            placeHolder: "How are you feeling right now?"
+        }
+    );
+
+    if (label === undefined) {
+        return;
+    }
+
+    const eventData: LabelEvent = {
+        timestamp: Date.now(),
+        sessionId: sessionId,
+        type: "label",
+        label: label
+    };
+
+    eventBuffer.push(eventData);
+}
+
+
+function startLabelTimer() {
+    labelTimer = setInterval(async () => {
+        if (popupOpen) {
+            return;
+        }
+
+        const idleTime = Date.now() - lastActivityTime;
+
+        if (idleTime < IDLE_THRESHOLD) {
+            return;
+        }
+
+        popupOpen = true;
+
+        try {
+            await showLabelQuickPick();
+        } finally {
+            popupOpen = false;
+        }
+
+    }, 30 * 1000);
+}
+
+
 
 // Extension activation
 
 export function activate(context: vscode.ExtensionContext) {
     sessionId = crypto.randomUUID();
     console.log("DevSense Session ID:", sessionId);
+    startLabelTimer();
+
+    const labelCommand = vscode.commands.registerCommand(
+    'devsense.labelNow',
+    async () => {
+        if (popupOpen) {
+            return;
+        }
+
+        popupOpen = true;
+
+        try {
+            await showLabelQuickPick();
+        } finally {
+            popupOpen = false;
+        }
+    }
+);
+
+const statusBarItem = vscode.window.createStatusBarItem(
+    vscode.StatusBarAlignment.Right,
+    100
+);
+
+statusBarItem.text = "$(pulse) DevSense";
+statusBarItem.tooltip = "Click to label your current coding state";
+statusBarItem.command = "devsense.labelNow";
+
+statusBarItem.show();
+
+context.subscriptions.push(statusBarItem);
+
+context.subscriptions.push(labelCommand);
 
     const storagePath = context.globalStorageUri.fsPath;
 
@@ -214,6 +307,7 @@ export function activate(context: vscode.ExtensionContext) {
     // Text change listener
 
     const changeListener = vscode.workspace.onDidChangeTextDocument((event) => {
+        lastActivityTime = Date.now();
 
         const timestamp = Date.now();
 
@@ -516,6 +610,11 @@ export async function deactivate() {
     if (flushPromise) {
         await flushPromise;
     }
+
+    if (labelTimer) {
+    clearInterval(labelTimer);
+    labelTimer = undefined;
+}
 
     // Flush remaining events
 

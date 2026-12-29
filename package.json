@@ -16,7 +16,11 @@
       {
         "command": "devsense.helloWorld",
         "title": "Hello World"
-      }
+      },
+      {
+  "command": "devsense.labelNow",
+  "title": "DevSense: Label Current State"
+     }
     ]
   },
   "scripts": {
@@ -41,4 +45,7 @@
     "diff": "^8.0.4",
     "serialize-javascript": "^7.0.6"
   }
+
+  
 }
+
